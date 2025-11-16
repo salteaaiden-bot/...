@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Playable Stickman Game — Pixel Hearts + Intro Video</title>
+
+<style>
+  :root{
+    --bg1:#363E46; --bg2:#272E36; --accent:#d4475d;
+    --heart1:#d4d4d4; --heart2:#c96487; --heart3:#a32424;
+  }
+  html,body{
+      margin:0; padding:0; height:100%; overflow:hidden;
+      font-family:Arial,sans-serif;
+      background:radial-gradient(circle at center, var(--bg1) 0%, var(--bg2) 70%);
+  }
+
+  /* Canvas */
+  canvas{display:block; position:fixed; top:0; left:0; z-index:100;}
+
+  /* HUD */
+  #hud{
+      position:fixed; top:12px; left:12px; color:white;
+      z-index:200; font-size:16px; text-shadow:0 0 8px black;
+  }
+
+  /* Start Screen (video + button centered) */
+  #startScreen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 500;
+      background: radial-gradient(circle, #36455e, #111824);
+      flex-direction: column;
+      gap: 14px;
+  }
+
+  #introVideo {
+      width: 200px; /* small width chosen by user */
+      border-radius: 12px;
+      display: block;
+      object-fit: cover;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+  }
+
+  #startContent {
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      gap:12px;
+      z-index: 510;
+      color:white;
+      text-align:center;
+  }
+
+  #startGameBtn{
+      padding:14px 26px;
+      font-size:18px;
+      cursor:pointer;
+      border:none;
+      border-radius:12px;
+      background:var(--accent);
+      color:white;
+      box-shadow:0 6px 20px rgba(212,71,93,0.18);
+  }
+
+  /* Mobile Controls: hidden initially, shown when game starts */
+  .controls { position:fixed; bottom:20px; z-index:999; display:flex; gap:15px; }
+  #leftBtn, #rightBtn, #jumpBtn {
+      width:70px; height:70px; border-radius:50%;
+      background:rgba(255,255,255,0.18);
+      backdrop-filter:blur(6px);
+      border:2px solid rgba(255,255,255,0.25);
+      color:white; font-size:22px;
+      display:flex; align-items:center; justify-content:center;
+      user-select:none; touch-action:none;
+  }
+  #jumpBtn { position:fixed; right:20px; bottom:20px; }
+
+  .controls, #jumpBtn { display: none; /* hidden until start */ }
+
+  /* Jumpscare */
+  .jumpscare-overlay{
+      position:fixed; inset:0; display:none;
+      align-items:center; justify-content:center;
+      z-index:1000; background:rgba(0,0,0,0.85);
+      color:white;
+  }
+  .jumpscare-text{
+      color:white; font-size:36px; text-align:center;
+      text-shadow:0 0 20px black; margin-top:12px;
+  }
+  .jumpscare-replay button{
+      padding:12px 20px; font-size:18px;
+      border-radius:10px; border:none;
+      background:var(--accent); color:white; cursor:pointer;
+  }
+
+  /* Win screen */
+  #winScreen{
+      display:none; position:fixed; top:0; left:0;
+      width:100%; height:100%; background:black; color:white;
+      align-items:center; justify-content:center;
+      flex-direction:column; z-index:2000; padding:20px;
+      text-align:center;
+  }
+  #winImage{ max-width:90%; max-height:50%; border-radius:12px; margin-bottom:20px; }
+  #typedText{ font-size:20px; max-width:85%; line-height:1.5; white-space:pre-wrap; text-align:center; }
+  #loveWafa { margin-top:20px; opacity:0; transition:opacity .4s ease; }
+
+  /* Trail hearts will be created as elements; make sure they render on top */
+  .trail-heart {
+      position: fixed;
+      transform: translate(-50%, -50%) scale(1);
+      pointer-events: none;
+      opacity: 1;
+      transition: transform 0.35s ease-out, opacity 0.35s ease-out;
+      z-index: 3000;
+      will-change: transform, opacity;
+      image-rendering: pixelated;
+    }
+</style>
+</head>
+<body>
+
+<!-- Background Music -->
+<audio id="bgMusic" src="Clairo - Pretty Girl (Instrumental Cover).mp3" loop></audio>
+<audio id="deathSound" src="Roblox Death Sound (Oof) - Sound Effect (HD).mp3"></audio>
+
+
+<!-- HUD -->
+<div id="hud">Hearts: 0 | Score: 0 | Power-ups: 0</div>
+
+<!-- START SCREEN (video above the Love Me button) -->
+<div id="startScreen">
+  <div id="startContent">
+<p id="touchScreenHint"
+   style="opacity:0.45; font-size:16px; margin:0;">
+    Touch the background
+</p>
+      <!-- replace filename below if yours differs -->
+      <video id="introVideo" autoplay muted loop playsinline>
+          <source src="WhatsApp Video 2025-11-16 at 18.45.39_0cbe9811 (online-video-cutter.com).mp4" type="video/mp4">
+          <!-- fallback message -->
+      </video>
+
+      <button id="startGameBtn">Love Me</button>
+  </div>
+</div>
+
+<!-- Game Canvas -->
+<canvas id="gameCanvas"></canvas>
+
+<!-- On-screen Controls (hidden until start) -->
+<div class="controls" style="left:20px;">
+  <div id="leftBtn">◀</div>
+  <div id="rightBtn">▶</div>
+</div>
+<div id="jumpBtn">⤒</div>
+
+<!-- Jumpscare -->
+<div id="jumpscare" class="jumpscare-overlay">
+    <div style="text-align:center;">
+        <img src="jumpscaremiffy.jpeg" alt="jumpscare" style="max-width:80%; max-height:50%;">
+        <div class="jumpscare-text"><span id="deathLine1">Aw man, you died!</span><br>
+        <small id="deathLine2" style="opacity:0;">Let's try again baby</small>
+</div>
+
+        <div class="jumpscare-replay" style="opacity:0; transition:0.5s;">
+    <button id="replayBtn">Replay</button>
+</div>
+    </div>
+</div>
+
+<!-- WIN SCREEN -->
+<div id="winScreen">
+    <img id="winImage" src="Minecraft cats.jpeg" alt="win image">
+    <h1>Dear Qamarina,</h1>
+    <p id="typedText"></p>
+    <p id="loveWafa">Love, Wafa.</p>
+</div>
+
+<script>
+/* ---------------------------
+   SETUP & GLOBALS
+----------------------------*/
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let cw = canvas.width = innerWidth;
+let ch = canvas.height = innerHeight;
+ctx.imageSmoothingEnabled = false; // crisp pixels
+
+const hud = document.getElementById('hud');
+const startScreen = document.getElementById('startScreen');
+const introVideo = document.getElementById('introVideo');
+const startBtn = document.getElementById('startGameBtn');
+const jumpscare = document.getElementById('jumpscare');
+const replayBtn = document.getElementById('replayBtn');
+const winScreen = document.getElementById('winScreen');
+
+const leftBtn = document.getElementById('leftBtn');
+const rightBtn = document.getElementById('rightBtn');
+const jumpBtn = document.getElementById('jumpBtn');
+const controlsWrapper = document.querySelector('.controls');
+
+let gameRunning = false;
+
+let player = {
+    x:100, y:0, w:24, h:36, // pixel-friendly sizes
+    velX:0, velY:0,
+    speed:4, jumpPower:-12,
+    jumpsLeft:1, maxJumps:1
+};
+
+let keys = {};
+let btnLeft=false, btnRight=false, btnJump=false;
+
+let floorY = ch-100;
+let platforms = [];
+let spikes = [];
+let enemies = [];
+let heart = {x:cw-150,y:floorY-50,w:28,h:28,collected:false};
+
+let score=0, powerups=0;
+
+/* ---------------------------
+   HEART TRAIL (pixel style)
+   Option A — Minecraft-style pixel heart sized +20%
+----------------------------*/
+const trailHeartPixelSize = 7; // base pixel size for heart (20% up from 6)
+const trailScale = 1.0;
+const heartColors = ["#d4d4d4","#c96487","#a32424"];
+
+const trailCache = {};
+function makePixelHeartDataURL(color){
+    if(trailCache[color]) return trailCache[color];
+    const s = trailHeartPixelSize;
+    const pattern = [
+        [1,0, 3,0],
+        [0,1,1,1,2,1,3,1,4,1],
+        [0,2,1,2,2,2,3,2,4,2],
+        [1,3,2,3,3,3],
+        [2,4]
+    ];
+    const cols = 5;
+    const rows = 5;
+    const canvasOff = document.createElement('canvas');
+    canvasOff.width = cols * s;
+    canvasOff.height = rows * s;
+    const cctx = canvasOff.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    pattern.forEach((row, rIdx) => {
+        for(let i=0;i<row.length;i+=2){
+            const cx = row[i];
+            const cy = row[i+1];
+            cctx.fillStyle = color;
+            cctx.fillRect(cx*s, cy*s, s, s);
+        }
+    });
+    const data = canvasOff.toDataURL();
+    trailCache[color] = data;
+    return data;
+}
+
+function createTrailHeartAt(x,y){
+    const color = heartColors[Math.floor(Math.random()*heartColors.length)];
+    const img = document.createElement('img');
+    img.className = 'trail-heart';
+    img.src = makePixelHeartDataURL(color);
+    img.style.width = (trailHeartPixelSize*5*trailScale) + 'px';
+    img.style.height = (trailHeartPixelSize*5*trailScale) + 'px';
+    img.style.left = x + 'px';
+    img.style.top = y + 'px';
+    img.style.opacity = '1';
+    img.style.transform = 'translate(-50%,-50%) scale(1)';
+    img.style.pointerEvents = 'none';
+    img.style.imageRendering = 'pixelated';
+    document.body.appendChild(img);
+
+    // fade + shrink then remove
+    requestAnimationFrame(()=>{
+        img.style.opacity = '0';
+        img.style.transform = 'translate(-50%,-50%) scale(0.6)';
+    });
+    setTimeout(()=> img.remove(), 450);
+}
+
+/* Trickle control so trail doesn't spam too much */
+let lastTrail = 0;
+const TRAIL_THROTTLE_MS = 45;
+
+function maybeCreateTrail(x,y,force=false){
+    const t = Date.now();
+    if(force || t - lastTrail > TRAIL_THROTTLE_MS){
+        lastTrail = t;
+        createTrailHeartAt(Math.round(x), Math.round(y));
+    }
+}
+
+/* Trail on pointer movement and touch */
+window.addEventListener('mousemove', e => maybeCreateTrail(e.clientX, e.clientY));
+window.addEventListener('touchmove', e => {
+    for(const t of e.touches) maybeCreateTrail(t.clientX, t.clientY);
+});
+
+/* Trail when mobile buttons are pressed — show at player's center */
+[leftBtn, rightBtn, jumpBtn].forEach(b=>{
+    b.addEventListener('pointerdown', (ev)=>{
+        const px = player.x + player.w/2;
+        const py = player.y + player.h/2;
+        maybeCreateTrail(px, py, true);
+    });
+});
+
+/* ---------------------------
+   START / SWITCH FROM VIDEO TO GAME
+----------------------------*/
+startBtn.addEventListener('click', ()=>{
+    // hide start screen & pause intro video
+    if(introVideo){
+        try{ introVideo.pause(); } catch(e){}
+        introVideo.style.display = 'none';
+    }
+    startScreen.style.display = 'none';
+
+    // show controls
+    controlsWrapper.style.display = 'flex';
+    jumpBtn.style.display = 'block';
+
+    // start the game
+    gameRunning = true;
+    requestAnimationFrame(loop);
+});
+
+/* ---------------------------
+   HUD and Level Setup
+----------------------------*/
+function updateHUD(){ hud.innerText = `Hearts: ${heart.collected?1:0} | Score: ${score} | Power-ups: ${powerups}`; }
+
+function resetLevel(){
+    player.x = 100; player.y = 0; player.velX = 0; player.velY = 0; player.jumpsLeft = player.maxJumps;
+    cw = canvas.width = innerWidth; ch = canvas.height = innerHeight;
+    ctx.imageSmoothingEnabled = false;
+    floorY = ch - 100;
+    platforms = [{x:0,y:floorY,width:cw,height:20}];
+    spikes = [
+    { x: 300, y: floorY - 20, w: 60, h: 20 },       // original spike
+    { x: 500, y: floorY - 20, w: 50, h: 20 },       // new spike #1
+    { x: 800, y: floorY - 20, w: 50, h: 20 }        // new spike #2
+];
+
+    enemies = [{x:600,y:floorY-60,w:40,h:40,range:140,speed:1.2,baseX:600}];
+    heart = {x:cw-150,y:floorY-50,w:28,h:28,collected:false};
+    score = 0; powerups = 0;
+    updateHUD();
+}
+resetLevel();
+
+/* ---------------------------
+   INPUT
+----------------------------*/
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+function bindHold(btn, flag){
+    btn.addEventListener("pointerdown", ()=> window[flag] = true);
+    btn.addEventListener("pointerup",   ()=> window[flag] = false);
+    btn.addEventListener("pointerleave",()=> window[flag] = false);
+}
+bindHold(leftBtn, "btnLeft");
+bindHold(rightBtn, "btnRight");
+bindHold(jumpBtn, "btnJump");
+
+/* ---------------------------
+   DEATH / REPLAY
+----------------------------*/
+function doDeath(){
+    document.getElementById("deathSound").play();
+    gameRunning = false;
+    jumpscare.style.display = 'flex';
+// Show "Let's try again baby" after 1 second
+setTimeout(() => {
+    document.getElementById("deathLine2").style.opacity = 1;
+}, 1500);
+// Show replay 1 second after "Let's try again baby"
+setTimeout(() => {
+    document.querySelector(".jumpscare-replay").style.opacity = 1;
+}, 2500);   // 3 seconds means: 2 sec + 1 sec after text
+    controlsWrapper.style.display = 'none';
+    jumpBtn.style.display = 'none';
+}
+
+replayBtn.addEventListener('click', ()=>{
+    jumpscare.style.display = 'none';
+    resetLevel();
+    controlsWrapper.style.display = 'flex';
+    jumpBtn.style.display = 'block';
+    gameRunning = true;
+    requestAnimationFrame(loop);
+});
+
+/* ---------------------------
+   PIXEL DRAWING HELPERS
+----------------------------*/
+function drawPixelStickman(x,y){
+    const s = 4;
+    ctx.save();
+    ctx.fillStyle = "white";
+    ctx.fillRect(x + 4*s, y + 0*s, 2*s, 2*s); // head
+    ctx.fillRect(x + 5*s, y + 2*s, s, 4*s);   // body
+    ctx.fillRect(x + 3*s, y + 3*s, 4*s, s);   // arms
+    ctx.fillRect(x + 5*s, y + 6*s, s, 3*s);   // legs
+    ctx.fillRect(x + 4*s, y + 6*s, s, 3*s);
+    ctx.restore();
+}
+
+function drawPixelHeartAt(x,y,size,color){
+    const s = size;
+    const pattern = [
+        [1,0, 3,0],
+        [0,1,1,1,2,1,3,1,4,1],
+        [0,2,1,2,2,2,3,2,4,2],
+        [1,3,2,3,3,3],
+        [2,4]
+    ];
+    ctx.save();
+    ctx.fillStyle = color;
+    for(let r=0;r<pattern.length;r++){
+        const row = pattern[r];
+        for(let i=0;i<row.length;i+=2){
+            const px = row[i], py = row[i+1];
+            ctx.fillRect(x + px*s, y + py*s, s, s);
+        }
+    }
+    ctx.restore();
+}
+
+/* ---------------------------
+   TYPEWRITER (WIN SCREEN)
+----------------------------*/
+function startTypewriter(){
+    const text =
+`Sayang, I'd like for us to have a date soon, can we?
+I've been wanting to play minecraft, but I won't be as happy as playing with you.
+I don't want to play alone. We can maybe watch a movie too,
+we can watch something or we can do both.
+Let's have a date soon, baby.`;
+
+    const out = document.getElementById("typedText");
+    const love = document.getElementById("loveWafa");
+    out.innerText = "";
+    love.style.opacity = 0;
+
+    let i=0;
+    function type(){
+        if(i < text.length){
+            out.innerText += text.charAt(i);
+            i++;
+            setTimeout(type, 35);
+        } else {
+            setTimeout(()=> love.style.opacity = 1, 600);
+        }
+    }
+    type();
+}
+
+/* ---------------------------
+   GAME LOOP
+----------------------------*/
+function loop(){
+    if(!gameRunning) return;
+
+    // Movement
+    player.velX = 0;
+    if(keys["ArrowLeft"] || btnLeft) player.velX = -player.speed;
+    if(keys["ArrowRight"] || btnRight) player.velX = player.speed;
+
+    // create trail when player moves (throttled)
+    if(player.velX !== 0){
+        maybeCreateTrail(player.x + player.w/2, player.y + player.h/2);
+    }
+
+    // Jump
+    if((keys["ArrowUp"] || keys["Space"] || btnJump) && player.jumpsLeft > 0){
+        player.velY = player.jumpPower;
+        player.jumpsLeft--;
+        keys["ArrowUp"] = keys["Space"] = false;
+        btnJump = false;
+        maybeCreateTrail(player.x + player.w/2, player.y + player.h/2, true);
+    }
+
+    // Physics
+    player.velY += 0.6;
+    player.x += player.velX;
+    player.y += player.velY;
+
+    // Ground
+    if(player.y + player.h >= floorY){
+        player.y = floorY - player.h;
+        player.velY = 0;
+        player.jumpsLeft = player.maxJumps;
+    }
+
+    // Platforms
+    for(const p of platforms){
+        if(player.x+player.w>p.x && player.x<p.x+p.width && player.y+player.h>p.y && player.y+player.h < p.y+p.height+player.velY){
+            player.y = p.y-player.h;
+            player.velY = 0;
+            player.jumpsLeft = player.maxJumps;
+        }
+    }
+
+    // Spikes
+    for(const s of spikes){
+        if(player.x+player.w > s.x && player.x < s.x + s.w && player.y+player.h > s.y){
+            doDeath();
+        }
+    }
+
+    // Enemies
+    for(const e of enemies){
+        e.x = e.baseX + Math.sin(Date.now()*0.001*e.speed) * e.range;
+        if(player.x+player.w > e.x && player.x < e.x + e.w && player.y+player.h > e.y){
+            doDeath();
+        }
+    }
+
+    // Heart collect
+    if(!heart.collected &&
+       player.x + player.w > heart.x &&
+       player.x < heart.x + heart.w &&
+       player.y + player.h > heart.y){
+        heart.collected = true;
+        score += 50;
+        updateHUD();
+        gameRunning = false;
+        controlsWrapper.style.display = 'none';
+        jumpBtn.style.display = 'none';
+        winScreen.style.display = 'flex';
+        startTypewriter();
+    }
+
+    updateHUD();
+
+    // Render
+    ctx.clearRect(0,0,cw,ch);
+    ctx.fillStyle = "#888";
+    for(const p of platforms) ctx.fillRect(p.x, p.y, p.width, p.height);
+
+    ctx.fillStyle = "red";
+    for(const s of spikes) ctx.fillRect(s.x, s.y, s.w, s.h);
+
+    ctx.fillStyle = "black";
+    for(const e of enemies) ctx.fillRect(e.x, e.y, e.w, e.h);
+
+    if(!heart.collected){
+        const s = Math.round(heart.w / 5);
+        drawPixelHeartAt(heart.x, heart.y, s, heartColors[2]);
+    }
+
+    drawPixelStickman(Math.round(player.x), Math.round(player.y));
+
+    requestAnimationFrame(loop);
+}
+
+
+/* ---------------------------
+   RESIZE & STARTUP
+----------------------------*/
+window.addEventListener('resize', ()=>{
+    cw = canvas.width = innerWidth;
+    ch = canvas.height = innerHeight;
+    ctx.imageSmoothingEnabled = false;
+    floorY = ch - 100;
+    resetLevel();
+});
+
+/* initial draw */
+ctx.fillStyle = "#000";
+ctx.fillRect(0,0,cw,ch);
+updateHUD();
+
+/* Play music on any user interaction (mobile-friendly) */
+window.addEventListener('click', ()=>{
+    const m = document.getElementById('bgMusic');
+    if(m.paused) m.play();
+});
+</script>
+</body>
+</html>
+
